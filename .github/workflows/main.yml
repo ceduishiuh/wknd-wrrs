@@ -58,7 +58,13 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build Debug APK
-        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          if ! gradle -p "$PROJECT_DIR" assembleDebug --no-daemon 2>&1 | tee build.log; then
+            echo "### Gradle Build Error" >> "$GITHUB_STEP_SUMMARY"
+            tail -n 60 build.log | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Prepare APK artifact
         run: |
