@@ -25,58 +25,47 @@ jobs:
 
       - name: Configure Android SDK 34
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Locate or extract Android project
+      - name: Locate Android project
         run: |
-          set -e
-          find_project() {
-            find . -maxdepth 4 -name "settings.gradle" -not -path "./.git/*" | head -n 1
-          }
-
-          FOUND="$(find_project)"
+          FOUND=$(find . -maxdepth 4 -name "settings.gradle" -not -path "./.git/*" | head -n 1)
           if [ -z "$FOUND" ]; then
-            ZIP_FILE="$(find . -maxdepth 2 -name "*.zip" -not -path "./.git/*" | head -n 1)"
+            ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" -not -path "./.git/*" | head -n 1)
             if [ -n "$ZIP_FILE" ]; then
-              echo "Extracting uploaded archive: $ZIP_FILE"
-              mkdir -p _apk_extracted
               unzip -o "$ZIP_FILE" -d _apk_extracted
-              FOUND="$(find_project)"
+              FOUND=$(find _apk_extracted -maxdepth 4 -name "settings.gradle" | head -n 1)
             fi
           fi
-
           if [ -z "$FOUND" ]; then
-            echo "::error::Could not find settings.gradle (or a project .zip file) in this repository."
-            echo "Files currently in repository:"
+            echo "ERROR - settings.gradle not found. Files in repo:"
             find . -maxdepth 3 -not -path "./.git/*" | sort
-            echo "Please upload the downloaded project ZIP file (or all unzipped files including settings.gradle, build.gradle, and app/) to this repo and re-run."
             exit 1
           fi
-
-          PROJECT_DIR="$(dirname "$FOUND")"
-          echo "Found Android project at: $PROJECT_DIR"
+          PROJECT_DIR=$(dirname "$FOUND")
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          printf 'sdk.dir=%s
-' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          echo "sdk.dir=$SDK_ROOT" > "$PROJECT_DIR/local.properties"
+          echo "Using project directory $PROJECT_DIR"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK (installable immediately)
+      - name: Build Debug APK
         run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon --stacktrace
 
-      - name: Rename APK output
+      - name: Prepare APK artifact
         run: |
           mkdir -p out
           cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" "out/weekend-warriors-mma-v1.0.0.apk"
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: weekend-warriors-mma-apk
